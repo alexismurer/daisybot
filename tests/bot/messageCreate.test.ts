@@ -31,11 +31,24 @@ function makeClient(botId = 'bot1') {
   };
 }
 
+let msgCounter = 0;
+
+// The handler waits a natural typing delay (~3.3s for short replies) before replying.
+// Advance fake timers by less than the 5s cooldown so cooldown behaviour is unaffected.
+async function send(client: ReturnType<typeof makeClient>, msg: unknown) {
+  const p = client.emit('messageCreate', msg);
+  await vi.advanceTimersByTimeAsync(3500);
+  await p;
+}
+
 function makeMessage(content: string, authorBot = false) {
   return {
+    id: `msg${++msgCounter}`,
     content,
     author: { id: 'user1', bot: authorBot },
+    guild: {},
     channelId: 'chan1',
+    channel: { sendTyping: vi.fn().mockResolvedValue(undefined) },
     mentions: { has: vi.fn().mockReturnValue(true) },
     reply: vi.fn().mockResolvedValue(undefined),
   };
@@ -60,7 +73,7 @@ describe('messageCreate handler', () => {
     const client = makeClient();
     registerMessageCreate(client as any);
     const msg = makeMessage('<@bot1> what is the weather?');
-    await client.emit('messageCreate', msg);
+    await send(client, msg);
     expect(mockAgentInvoke).toHaveBeenCalledOnce();
     expect(msg.reply).toHaveBeenCalledWith(
       expect.objectContaining({ content: 'Hi there!' })
@@ -73,8 +86,8 @@ describe('messageCreate handler', () => {
     const msg1 = makeMessage('<@bot1> first');
     const msg2 = makeMessage('<@bot1> second');
 
-    await client.emit('messageCreate', msg1);
-    await client.emit('messageCreate', msg2);
+    await send(client, msg1);
+    await send(client, msg2);
 
     expect(mockAgentInvoke).toHaveBeenCalledOnce();
     expect(msg2.reply).toHaveBeenCalledWith(
@@ -88,9 +101,9 @@ describe('messageCreate handler', () => {
     const msg1 = makeMessage('<@bot1> first');
     const msg2 = makeMessage('<@bot1> second');
 
-    await client.emit('messageCreate', msg1);
+    await send(client, msg1);
     vi.advanceTimersByTime(6000);
-    await client.emit('messageCreate', msg2);
+    await send(client, msg2);
 
     expect(mockAgentInvoke).toHaveBeenCalledTimes(2);
   });
@@ -100,7 +113,7 @@ describe('messageCreate handler', () => {
     const client = makeClient();
     registerMessageCreate(client as any);
     const msg = makeMessage('<@bot1> generate an image');
-    await client.emit('messageCreate', msg);
+    await send(client, msg);
     expect(mockAgentInvoke).toHaveBeenCalledWith(
       expect.objectContaining({
         isNsfwChannel: true,

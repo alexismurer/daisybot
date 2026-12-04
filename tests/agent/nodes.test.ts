@@ -3,11 +3,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AIMessage } from '@langchain/core/messages';
 import type { Message } from 'discord.js';
 
-const { mockChatModelInvoke, mockGenerateAndSendImage, mockHasImageIntent, mockExtractImagePrompt } =
+const { mockChatModelInvoke, mockFetchImageBuffer, mockHasImageIntent, mockExtractImagePrompt } =
   vi.hoisted(() => {
     return {
       mockChatModelInvoke: vi.fn(),
-      mockGenerateAndSendImage: vi.fn().mockResolvedValue(undefined),
+      mockFetchImageBuffer: vi.fn().mockResolvedValue(null),
       mockHasImageIntent: vi.fn().mockReturnValue(false),
       mockExtractImagePrompt: vi.fn().mockReturnValue('a cat'),
     };
@@ -38,7 +38,7 @@ vi.mock('../../src/memory/persona', () => ({
 }));
 
 vi.mock('../../src/agent/tools/generateImage', () => ({
-  generateAndSendImage: mockGenerateAndSendImage,
+  fetchImageBuffer: mockFetchImageBuffer,
 }));
 
 vi.mock('../../src/agent/utils/imageIntent', () => ({
@@ -69,7 +69,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockHasImageIntent.mockReturnValue(false);
   mockExtractImagePrompt.mockReturnValue('a cat');
-  mockGenerateAndSendImage.mockResolvedValue(undefined);
+  mockFetchImageBuffer.mockResolvedValue(null);
 });
 
 describe('callLLMNode', () => {
@@ -82,16 +82,16 @@ describe('callLLMNode', () => {
     expect(result.response).toBe('Hello!');
   });
 
-  it('does NOT call generateAndSendImage when isNsfwChannel is false', async () => {
+  it('does NOT call fetchImageBuffer when isNsfwChannel is false', async () => {
     mockChatModelInvoke.mockResolvedValue(new AIMessage('Hi'));
     mockHasImageIntent.mockReturnValue(true);
 
     await callLLMNode(baseState({ isNsfwChannel: false, discordMessage: mockDiscordMessage }));
 
-    expect(mockGenerateAndSendImage).not.toHaveBeenCalled();
+    expect(mockFetchImageBuffer).not.toHaveBeenCalled();
   });
 
-  it('does NOT call generateAndSendImage when hasImageIntent returns false', async () => {
+  it('does NOT call fetchImageBuffer when hasImageIntent returns false', async () => {
     mockChatModelInvoke.mockResolvedValue(new AIMessage('Hi'));
     mockHasImageIntent.mockReturnValue(false);
 
@@ -99,50 +99,54 @@ describe('callLLMNode', () => {
       baseState({ isNsfwChannel: true, discordMessage: mockDiscordMessage, userMessage: 'hello' })
     );
 
-    expect(mockGenerateAndSendImage).not.toHaveBeenCalled();
+    expect(mockFetchImageBuffer).not.toHaveBeenCalled();
   });
 
-  it('does NOT call generateAndSendImage when discordMessage is undefined', async () => {
-    mockChatModelInvoke.mockResolvedValue(new AIMessage('Hi'));
+  it('calls fetchImageBuffer with generated prompt when isNsfwChannel=true and hasImageIntent=true', async () => {
+    const buf = Buffer.from('img');
+    mockChatModelInvoke
+      .mockResolvedValueOnce(new AIMessage('Generating!'))
+      .mockResolvedValueOnce(new AIMessage('a vivid pink rabbit'));
     mockHasImageIntent.mockReturnValue(true);
+    mockFetchImageBuffer.mockResolvedValue(buf);
 
-    await callLLMNode(baseState({ isNsfwChannel: true, discordMessage: undefined }));
-
-    expect(mockGenerateAndSendImage).not.toHaveBeenCalled();
-  });
-
-  it('calls generateAndSendImage when isNsfwChannel=true, discordMessage set, and hasImageIntent=true', async () => {
-    mockChatModelInvoke.mockResolvedValue(new AIMessage('Generating!'));
-    mockHasImageIntent.mockReturnValue(true);
-    mockExtractImagePrompt.mockReturnValue('a pink rabbit');
-
-    const state = baseState({
-      isNsfwChannel: true,
-      discordMessage: mockDiscordMessage,
-      userMessage: 'draw me a pink rabbit',
-    });
-
-    const result = await callLLMNode(state);
-
-    expect(mockGenerateAndSendImage).toHaveBeenCalledWith(
-      'a pink rabbit', 1024, 1024, mockDiscordMessage
+    const result = await callLLMNode(
+      baseState({ isNsfwChannel: true, discordMessage: mockDiscordMessage, userMessage: 'draw me a pink rabbit' })
     );
-    expect(result.response).toBe('Generating!');
+
+    expect(mockFetchImageBuffer).toHaveBeenCalledWith('a vivid pink rabbit', 1024, 1024, true);
+    expect(result.imageBuffer).toBe(buf);
+    expect(result.response).not.toBe('Generating!');
   });
 
-  it('still returns response even when generateAndSendImage rejects', async () => {
-    mockChatModelInvoke.mockResolvedValue(new AIMessage('Generating!'));
+  it('returns a rate-limit reply and no image when fetchImageBuffer returns rate_limited', async () => {
+    mockChatModelInvoke
+      .mockResolvedValueOnce(new AIMessage('Generating!'))
+      .mockResolvedValueOnce(new AIMessage('a vivid pink rabbit'))
+      .mockResolvedValueOnce(new AIMessage('Sorry, try again in an hour'));
     mockHasImageIntent.mockReturnValue(true);
-    mockGenerateAndSendImage.mockRejectedValue(new Error('API down'));
+    mockFetchImageBuffer.mockResolvedValue('rate_limited');
+
+    const result = await callLLMNode(
+      baseState({ isNsfwChannel: true, discordMessage: mockDiscordMessage, userMessage: 'draw me a pink rabbit' })
+    );
+
+    expect(result.response).toBe('Sorry, try again in an hour');
+    expect(result.imageBuffer).toBeUndefined();
+  });
+
+  it('still returns the text response with no image when fetchImageBuffer returns null', async () => {
+    mockChatModelInvoke
+      .mockResolvedValueOnce(new AIMessage('Generating!'))
+      .mockResolvedValueOnce(new AIMessage('a vivid prompt'));
+    mockHasImageIntent.mockReturnValue(true);
+    mockFetchImageBuffer.mockResolvedValue(null);
 
     const result = await callLLMNode(
       baseState({ isNsfwChannel: true, discordMessage: mockDiscordMessage, userMessage: 'draw me something' })
     );
 
-    // Drain the microtask queue so the fire-and-forget .catch() settles
-    // before the next test runs — prevents unhandled-rejection bleed
-    await Promise.resolve();
-
     expect(result.response).toBe('Generating!');
+    expect(result.imageBuffer).toBeUndefined();
   });
 });

@@ -33,11 +33,13 @@ describe('extractImagePrompt', () => {
   it('strips "generate an image of"', () =>
     expect(extractImagePrompt('generate an image of mountains at sunset')).toBe('mountains at sunset'));
   it('strips "send me a picture of"', () =>
-    expect(extractImagePrompt('send me a picture of a dog')).toBe('a dog'));
+    expect(extractImagePrompt('send me a picture of a dog on a beach')).toBe('a dog on a beach'));
   it('strips "draw me"', () =>
-    expect(extractImagePrompt('draw me a cat')).toBe('a cat'));
+    expect(extractImagePrompt('draw me a cat on a skateboard')).toBe('a cat on a skateboard'));
   it('strips "paint me"', () =>
-    expect(extractImagePrompt('paint me a sunset')).toBe('a sunset'));
+    expect(extractImagePrompt('paint me a sunset over the ocean')).toBe('a sunset over the ocean'));
+  it('falls back to original when stripped result is under 10 chars', () =>
+    expect(extractImagePrompt('draw me a cat')).toBe('draw me a cat'));
   it('returns original when nothing meaningful can be stripped', () =>
     expect(extractImagePrompt('draw me')).toBe('draw me'));
   it('returns original when no strip pattern matches', () =>

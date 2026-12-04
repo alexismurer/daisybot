@@ -59,7 +59,8 @@ describe('buildSystemPrompt', () => {
 
   it('includes image tool hint when isNsfwChannel is true', () => {
     const result = buildSystemPrompt(['a fact'], null, true);
-    expect(result).toContain('image generation is handled independently');
+    expect(result).toContain('NSFW channel');
     expect(result).toContain('visual content');
+    expect(result).toContain('The image will appear automatically');
   });
 });

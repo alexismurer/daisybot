@@ -1,0 +1,25 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      # dummy values so config validation passes; tests mock Discord, Supabase and the LLM
+      DISCORD_TOKEN: test
+      DISCORD_CLIENT_ID: test
+      SUPABASE_URL: https://example.supabase.co
+      SUPABASE_ANON_KEY: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci --legacy-peer-deps
+      - run: npx tsc --noEmit
+      - run: npm test
+      - run: docker build -t daisy .
